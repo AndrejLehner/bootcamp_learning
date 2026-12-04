@@ -15,12 +15,22 @@ resource "hcloud_network_subnet" "nodes" {
   ip_range     = "10.0.1.0/24"
 }
 
-resource "hcloud_firewall" "ssh_only" {
-  name = "ssh-only"
+resource "hcloud_firewall" "admin_access" {
+  name = "admin_access"
   rule {
     direction  = "in"
     protocol   = "tcp"
     port       = "22"
+    source_ips = [var.my_ip]
+  }
+}
+
+resource "hcloud_firewall" "api_access" {
+  name = "api_access"
+  rule {
+    direction  = "in"
+    protocol   = "tcp"
+    port       = "6443"
     source_ips = [var.my_ip]
   }
 }
@@ -31,7 +41,7 @@ resource "hcloud_server" "cp" {
   image        = var.image
   location     = var.location
   ssh_keys     = [hcloud_ssh_key.bootcamp.id]
-  firewall_ids = [hcloud_firewall.ssh_only.id]
+  firewall_ids = [hcloud_firewall.admin_access.id, hcloud_firewall.api_access.id]
   user_data    = file("${path.module}/cloud-init.yaml")
   labels       = { role = "control-plane", bootcamp = "true" }
   network {
@@ -48,7 +58,7 @@ resource "hcloud_server" "worker" {
   image        = var.image
   location     = var.location
   ssh_keys     = [hcloud_ssh_key.bootcamp.id]
-  firewall_ids = [hcloud_firewall.ssh_only.id]
+  firewall_ids = [hcloud_firewall.admin_access.id]
   user_data    = file("${path.module}/cloud-init.yaml")
   labels       = { role = "worker", bootcamp = "true" }
   network {
@@ -56,4 +66,9 @@ resource "hcloud_server" "worker" {
     ip         = "10.0.1.${21 + count.index}"
   }
   depends_on = [hcloud_network_subnet.nodes]
+}
+
+moved {
+  from = hcloud_firewall.ssh_only
+  to   = hcloud_firewall.admin_access
 }
