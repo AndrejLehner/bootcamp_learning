@@ -1,0 +1,128 @@
+---
+- name: Nodes fuer Kubernetes vorbereiten
+  hosts: k8s
+  become: true
+  vars:
+    k8s_minor: "v1.37"
+
+  tasks:
+    - name: Private IP muss vorhanden sein
+      ansible.builtin.assert:
+        that:
+          - private_ip is defined
+          - private_ip != "null"
+          - private_ip in ansible_all_ipv4_addresses
+        fail_msg: "Private IP {{ private_ip }} ist auf {{ inventory_hostname }} nicht aktiv"
+
+    - name: Swap ausschalten
+      ansible.builtin.command: swapoff -a
+      when: ansible_swaptotal_mb > 0
+
+    - name: Swap dauerhaft aus fstab entfernen
+      ansible.builtin.replace:
+        path: /etc/fstab
+        regexp: '^([^#].*\sswap\s.*)$'
+        replace: '# \1'
+
+    - name: Kernel-Module beim Start laden
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/k8s.conf
+        content: |
+          overlay
+          br_netfilter
+
+    - name: Kernel-Module jetzt laden
+      community.general.modprobe:
+        name: "{{ item }}"
+        state: present
+      loop: [overlay, br_netfilter]
+
+    - name: Netzwerk-Einstellungen fuer Kubernetes
+      ansible.posix.sysctl:
+        name: "{{ item }}"
+        value: "1"
+        sysctl_file: /etc/sysctl.d/k8s.conf
+        reload: true
+      loop:
+        - net.bridge.bridge-nf-call-iptables
+        - net.bridge.bridge-nf-call-ip6tables
+        - net.ipv4.ip_forward
+
+    - name: Pakete installieren
+      ansible.builtin.apt:
+        name: [containerd, apt-transport-https, ca-certificates, curl, gpg]
+        state: present
+        update_cache: true
+
+    - name: Ordner fuer containerd-Konfiguration
+      ansible.builtin.file:
+        path: /etc/containerd
+        state: directory
+        mode: "0755"
+
+    - name: Standard-Konfiguration von containerd erzeugen
+      ansible.builtin.shell: containerd config default > /etc/containerd/config.toml
+      args:
+        creates: /etc/containerd/config.toml
+
+    - name: containerd auf systemd-cgroups umstellen
+      ansible.builtin.replace:
+        path: /etc/containerd/config.toml
+        regexp: 'SystemdCgroup = false'
+        replace: 'SystemdCgroup = true'
+      notify: containerd neu starten
+
+    - name: Ordner fuer Paketschluessel
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
+    - name: Schluessel der Kubernetes-Paketquelle
+      ansible.builtin.shell: >
+        curl -fsSL https://pkgs.k8s.io/core:/stable:/{{ k8s_minor }}/deb/Release.key
+        | gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+      args:
+        creates: /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+
+    - name: Kubernetes-Paketquelle eintragen
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/kubernetes.list
+        content: |
+          deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/{{ k8s_minor }}/deb/ /
+
+    - name: kubelet, kubeadm und kubectl installieren
+      ansible.builtin.apt:
+        name: [kubelet, kubeadm, kubectl]
+        state: present
+        update_cache: true
+
+    - name: Kubernetes-Pakete gegen Updates sperren
+      ansible.builtin.dpkg_selections:
+        name: "{{ item }}"
+        selection: hold
+      loop: [kubelet, kubeadm, kubectl]
+
+    - name: kubelet auf die private IP festlegen
+      ansible.builtin.copy:
+        dest: /etc/default/kubelet
+        content: "KUBELET_EXTRA_ARGS=--node-ip={{ private_ip }}\n"
+      notify: kubelet neu starten
+
+    - name: Dienste aktivieren
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop: [containerd, kubelet]
+
+  handlers:
+    - name: containerd neu starten
+      ansible.builtin.systemd:
+        name: containerd
+        state: restarted
+
+    - name: kubelet neu starten
+      ansible.builtin.systemd:
+        name: kubelet
+        state: restarted
