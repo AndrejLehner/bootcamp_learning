@@ -32,6 +32,7 @@ resource "hcloud_server" "cp" {
   location     = var.location
   ssh_keys     = [hcloud_ssh_key.bootcamp.id]
   firewall_ids = [hcloud_firewall.ssh_only.id]
+  user_data    = file("${path.module}/cloud-init.yaml")
   labels       = { role = "control-plane", bootcamp = "true" }
   network {
     network_id = hcloud_network.k8s.id
@@ -48,6 +49,7 @@ resource "hcloud_server" "worker" {
   location     = var.location
   ssh_keys     = [hcloud_ssh_key.bootcamp.id]
   firewall_ids = [hcloud_firewall.ssh_only.id]
+  user_data    = file("${path.module}/cloud-init.yaml")
   labels       = { role = "worker", bootcamp = "true" }
   network {
     network_id = hcloud_network.k8s.id

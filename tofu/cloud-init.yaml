@@ -1,0 +1,14 @@
+#cloud-config
+write_files:
+  - path: /etc/netplan/60-private.yaml
+    permissions: "0600"
+    content: |
+      network:
+        version: 2
+        ethernets:
+          private:
+            match:
+              name: "en*"
+            dhcp4: true
+runcmd:
+  - netplan apply
