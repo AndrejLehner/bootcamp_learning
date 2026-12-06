@@ -1,0 +1,82 @@
+---
+- name: Control Plane initialisieren und Pod-Netz installieren
+  hosts: control_plane
+  become: true
+  vars:
+    pod_cidr: "10.244.0.0/16"
+    cilium_version: "1.20.5"
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  tasks:
+    - name: kubeadm init
+      ansible.builtin.command: >
+        kubeadm init
+        --apiserver-advertise-address={{ private_ip }}
+        --apiserver-cert-extra-sans={{ ansible_host }}
+        --pod-network-cidr={{ pod_cidr }}
+        --node-name={{ inventory_hostname }}
+      args:
+        creates: /etc/kubernetes/admin.conf
+      no_log: true
+
+    - name: Cilium-CLI installieren
+      ansible.builtin.shell: |
+        set -euo pipefail
+        CLI_VERSION=$(curl -s https://raw.githubusercontent.com/cilium/cilium-cli/main/stable.txt)
+        cd /tmp
+        curl -sL --fail --remote-name-all https://github.com/cilium/cilium-cli/releases/download/${CLI_VERSION}/cilium-linux-amd64.tar.gz{,.sha256sum}
+        sha256sum --check cilium-linux-amd64.tar.gz.sha256sum
+        tar xzf cilium-linux-amd64.tar.gz -C /usr/local/bin
+        rm cilium-linux-amd64.tar.gz{,.sha256sum}
+      args:
+        creates: /usr/local/bin/cilium
+        executable: /bin/bash
+
+    - name: Pruefen, ob Cilium schon installiert ist
+      ansible.builtin.command: kubectl -n kube-system get daemonset cilium
+      register: cilium_ds
+      changed_when: false
+      failed_when: false
+
+    - name: Cilium installieren
+      ansible.builtin.command: cilium install --version {{ cilium_version }} --set ipam.mode=kubernetes
+      when: cilium_ds.rc != 0
+
+    - name: Warten, bis Cilium laeuft
+      ansible.builtin.command: cilium status --wait --wait-duration 5m
+      changed_when: false
+
+    - name: Join-Befehl erzeugen
+      ansible.builtin.command: kubeadm token create --print-join-command --ttl 15m
+      register: join_cmd
+      changed_when: false
+      no_log: true
+
+- name: Worker dem Cluster hinzufuegen
+  hosts: workers
+  become: true
+  tasks:
+    - name: kubeadm join
+      ansible.builtin.command: "{{ hostvars[groups['control_plane'][0]].join_cmd.stdout }}"
+      args:
+        creates: /etc/kubernetes/kubelet.conf
+      no_log: true
+
+- name: Cluster pruefen
+  hosts: control_plane
+  become: true
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  tasks:
+    - name: Warten, bis alle Nodes Ready sind
+      ansible.builtin.command: kubectl wait --for=condition=Ready nodes --all --timeout=300s
+      changed_when: false
+
+    - name: Nodes abfragen
+      ansible.builtin.command: kubectl get nodes -o wide
+      register: nodes
+      changed_when: false
+
+    - name: Nodes anzeigen
+      ansible.builtin.debug:
+        var: nodes.stdout_lines
