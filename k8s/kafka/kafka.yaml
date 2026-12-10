@@ -12,7 +12,10 @@ spec:
     - controller
     - broker
   storage:
-    type: ephemeral        # kein Volume: Daten sind nach Neustart weg (bewusst, kein CSI-Treiber)
+    type: persistent-claim
+    size: 10Gi
+    class: hcloud-volumes
+    deleteClaim: true
   resources:
     requests:
       cpu: 250m
