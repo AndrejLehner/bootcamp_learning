@@ -3,7 +3,7 @@ replicaCount: 1
 
 image:
   repository: ghcr.io/andrejlehner/vol-model
-  tag: "HIER_COMMIT_SHA_EINTRAGEN"
+  tag: "60b73875a4768e4faa5d6b451108a110451cd166"
 
 service:
   port: 8000
