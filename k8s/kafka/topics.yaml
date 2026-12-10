@@ -1,0 +1,24 @@
+# Topics der Pipeline als Kubernetes-Ressourcen in Git
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: marketdata.raw
+  labels:
+    strimzi.io/cluster: bootcamp
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    retention.ms: 86400000      # 1 Tag
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: vol.estimates
+  labels:
+    strimzi.io/cluster: bootcamp
+spec:
+  partitions: 3
+  replicas: 1
+  config:
+    cleanup.policy: compact    # pro Basiswert nur die juengste Schaetzung behalten

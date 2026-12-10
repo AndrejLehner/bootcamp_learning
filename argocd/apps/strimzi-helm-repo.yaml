@@ -1,0 +1,14 @@
+# Oeffentliches OCI-Helm-Repository von Strimzi bei Argo CD bekannt machen.
+# Kein Geheimnis darin (oeffentliches Repo), deshalb darf es in Git liegen.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: repo-strimzi-helm
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  name: strimzi-helm
+  type: helm
+  url: quay.io/strimzi-helm
+  enableOCI: "true"
