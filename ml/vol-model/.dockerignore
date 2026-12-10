@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+model.pt
+model_meta.json

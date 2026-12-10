@@ -1,0 +1,38 @@
+# Werte fuer das Volatilitaetsmodell. Gleiches Chart wie demo-app, andere Werte.
+replicaCount: 1
+
+image:
+  repository: ghcr.io/andrejlehner/vol-model
+  tag: "HIER_COMMIT_SHA_EINTRAGEN"
+
+service:
+  port: 8000
+
+env:
+  - name: TORCH_THREADS
+    value: "1"
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  allowPrivilegeEscalation: false
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 10
+
+readinessProbe:
+  httpGet:
+    path: /ready
+    port: http
+  initialDelaySeconds: 5
