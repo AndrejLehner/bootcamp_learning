@@ -5,6 +5,7 @@
   vars:
     pod_cidr: "10.244.0.0/16"
     cilium_version: "1.20.5"
+    gateway_api_version: "v1.6.3"
   environment:
     KUBECONFIG: /etc/kubernetes/admin.conf
   tasks:
@@ -15,6 +16,7 @@
         --apiserver-cert-extra-sans={{ ansible_host }}
         --pod-network-cidr={{ pod_cidr }}
         --node-name={{ inventory_hostname }}
+        --skip-phases=addon/kube-proxy
       args:
         creates: /etc/kubernetes/admin.conf
       no_log: true
@@ -32,6 +34,16 @@
         creates: /usr/local/bin/cilium
         executable: /bin/bash
 
+    - name: Gateway-API-CRDs installieren (muss vor Cilium passieren)
+      ansible.builtin.shell: |
+        set -euo pipefail
+        for crd in gatewayclasses gateways httproutes referencegrants grpcroutes backendtlspolicies tlsroutes; do
+          kubectl apply --server-side -f https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/{{ gateway_api_version }}/config/crd/standard/gateway.networking.k8s.io_${crd}.yaml
+        done
+      args:
+        executable: /bin/bash
+      changed_when: false
+
     - name: Pruefen, ob Cilium schon installiert ist
       ansible.builtin.command: kubectl -n kube-system get daemonset cilium
       register: cilium_ds
@@ -39,7 +51,14 @@
       failed_when: false
 
     - name: Cilium installieren
-      ansible.builtin.command: cilium install --version {{ cilium_version }} --set ipam.mode=kubernetes
+      ansible.builtin.command: >
+        cilium install --version {{ cilium_version }}
+        --set ipam.mode=kubernetes
+        --set kubeProxyReplacement=true
+        --set k8sServiceHost={{ private_ip }}
+        --set k8sServicePort=6443
+        --set gatewayAPI.enabled=true
+        --set gatewayAPI.hostNetwork.enabled=true
       when: cilium_ds.rc != 0
 
     - name: Warten, bis Cilium laeuft
